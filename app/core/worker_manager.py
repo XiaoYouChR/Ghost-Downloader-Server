@@ -11,11 +11,13 @@ CompletionCallback = Callable[[str, Dict[str, Any]], Awaitable[None]]
 ErrorCallback = Callable[[str, BaseException], Awaitable[None]]
 SaveResumeDataCallback = Callable[[str, Dict[str, Any]], Awaitable[None]]
 
+
 class _WorkerContext(IWorkerContext):
     """
     An internal implementation of the IWorkerContext interface.
     It holds references to the CoreEngine's callbacks.
     """
+
     _config: Dict[str, Any]
     _stageId: str
     _cleanupOnCancel: bool = False
@@ -28,17 +30,16 @@ class _WorkerContext(IWorkerContext):
     def __init__(self, stageId: str, config: Dict[str, Any], **callbacks):
         self._stageId = stageId
         self._config = config
-        self._onProgress = callbacks['onProgress']
-        self._onCompletion = callbacks['onCompletion']
-        self._onError = callbacks['onError']
-        self._onSaveResumeData = callbacks['onSaveResumeData']
+        self._onProgress = callbacks["onProgress"]
+        self._onCompletion = callbacks["onCompletion"]
+        self._onError = callbacks["onError"]
+        self._onSaveResumeData = callbacks["onSaveResumeData"]
 
     @property
     def config(self) -> Dict[str, Any]:
         return self._config
 
-    async def reportProgress(self, progress: float, descriptionKey: Optional[str] = None):
-        # TODO: descriptionKey 的处理逻辑
+    async def reportProgress(self, progress: float):
         await self._onProgress(self._stageId, progress)
 
     async def reportCompletion(self, result: Dict[str, Any]):
@@ -62,6 +63,7 @@ class WorkerManager:
     Manages the execution of all tasks by handling concurrency,
     instantiating workers, and monitoring their lifecycle.
     """
+
     _maxConcurrentWorkers: int
     _semaphore: asyncio.Semaphore
 
@@ -81,26 +83,39 @@ class WorkerManager:
         self._semaphore = asyncio.Semaphore(self._maxConcurrentWorkers)
         _runningTasks: Dict[str, tuple[asyncio.Task, _WorkerContext]] = {}
 
-        logger.info(f"WorkerManager initialized with a concurrency limit of {self._maxConcurrentWorkers}.")
+        logger.info(
+            f"WorkerManager initialized with a concurrency limit of {self._maxConcurrentWorkers}."
+        )
 
     def setCallbacks(self, **callbacks):
         """Injects callback methods from the CoreEngine."""
-        self._onProgress = callbacks.get('onProgress')
-        self._onCompletion = callbacks.get('onCompletion')
-        self._onError = callbacks.get('onError')
-        self._onSaveResumeData = callbacks.get('onSaveResumeData')
+        self._onProgress = callbacks.get(
+            "onProgress"
+        )  # pyright: ignore [reportAttributeAccessIssue]
+        self._onCompletion = callbacks.get(
+            "onCompletion"
+        )  # pyright: ignore [reportAttributeAccessIssue]
+        self._onError = callbacks.get(
+            "onError"
+        )  # pyright: ignore [reportAttributeAccessIssue]
+        self._onSaveResumeData = callbacks.get(
+            "onSaveResumeData"
+        )  # pyright: ignore [reportAttributeAccessIssue]
 
-    async def submitTask(self, stage: TaskStage, workerImplementation: IWorker, config: Dict[str, Any]):
+    async def submitTask(
+        self, stage: TaskStage, workerImplementation: IWorker, config: Dict[str, Any]
+    ):
         logger.info(f"Submitting stage '{stage.stageId}' of type '{stage.workerType}'.")
         await self._semaphore.acquire()
         logger.debug(f"Concurrency slot acquired for stage '{stage.stageId}'.")
 
         context = _WorkerContext(
-            stage.stageId, config,
+            stage.stageId,
+            config,
             onProgress=self._onProgress,
             onCompletion=self._onCompletion,
             onError=self._onError,
-            onSaveResumeData=self._onSaveResumeData
+            onSaveResumeData=self._onSaveResumeData,
         )
 
         task = asyncio.create_task(
@@ -125,12 +140,16 @@ class WorkerManager:
                 try:
                     await task
                 except asyncio.CancelledError:
-                    logger.success(f"Execution for stage '{stageId}' was successfully cancelled.")
+                    logger.success(
+                        f"Execution for stage '{stageId}' was successfully cancelled."
+                    )
 
             # 从映射中移除
             del self._runningTasks[stageId]
         else:
-            logger.warning(f"Attempted to cancel stage '{stageId}', but it was not found in the running tasks.")
+            logger.warning(
+                f"Attempted to cancel stage '{stageId}', but it was not found in the running tasks."
+            )
 
     async def _executeWrapper(
         self, stage: TaskStage, worker: IWorker, context: _WorkerContext
@@ -156,11 +175,19 @@ class WorkerManager:
 
         except asyncio.CancelledError:
             logger.info(f"Worker for stage '{stageId}' was cancelled.")
-            await self._onError(stageId, asyncio.CancelledError(f"Stage was cancelled by user. Cleanup: {context.shouldCleanupOnCancel()}"))
+            await self._onError(
+                stageId,
+                asyncio.CancelledError(
+                    f"Stage was cancelled by user. Cleanup: {context.shouldCleanupOnCancel()}"
+                ),
+            )
 
         except Exception as e:
             # 捕获 worker 执行过程中的所有其他异常
-            logger.error(f"An unexpected error occurred in worker for stage '{stageId}': {e}", exc_info=True)
+            logger.error(
+                f"An unexpected error occurred in worker for stage '{stageId}': {e}",
+                exc_info=True,
+            )
             await self._onError(stageId, e)
 
         finally:

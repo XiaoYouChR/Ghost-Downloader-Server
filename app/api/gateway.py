@@ -1,4 +1,5 @@
-import time
+from contextlib import asynccontextmanager
+from time import perf_counter
 
 from fastapi import FastAPI, Request, status, APIRouter
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,12 +12,20 @@ from app.core.engine import CoreEngine
 from app.core.middleware import Middleware
 from app.infrastructure.config_service import ConfigService
 from app.infrastructure.plugin.plugin_service import UnifiedPluginService
+import traceback
 
-def create_app(
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    yield
+    logger.info("FastAPI application shutdown...")
+
+
+def createApp(
     middleware: Middleware,
     coreEngine: CoreEngine,
     pluginService: UnifiedPluginService,
-    configService: ConfigService
+    configService: ConfigService,
 ) -> FastAPI:
     """
     Creates and configures the main FastAPI application instance.
@@ -29,6 +38,7 @@ def create_app(
         version="1.0.0",
         docs_url="/docs",
         redoc_url="/redoc",
+        lifespan=lifespan,
     )
 
     app.state.middleware = middleware
@@ -36,29 +46,36 @@ def create_app(
     app.state.pluginService = pluginService
     app.state.configService = configService
 
-
     # 中间件是按顺序处理的，日志和错误处理应该放在前面
     @app.middleware("http")
-    async def log_requests_and_handle_errors(request: Request, call_next):
+    async def logRequestsAndHandleErrors(request: Request, callNext):
         """
         A single middleware for logging requests and handling all unexpected errors.
         This provides a robust top-level error boundary.
         """
-        request_id = request.headers.get("X-Request-ID", "N/A")
-        logger.info(f"Request started: {request_id} {request.method} {request.url.path}")
-        start_time = time.time()
+        requestId = request.headers.get("X-Request-ID", "N/A")
+        logger.info(f"Request started: {requestId} {request.method} {request.url.path}")
+        startTime = perf_counter()
 
         try:
-            response = await call_next(request)
-            process_time = (time.time() - start_time) * 1000
-            logger.info(f"Request finished: {request_id} {response.status_code} (took {process_time:.2f}ms)")
+            response = await callNext(request)
+            elapseTime = (perf_counter() - startTime) * 1000
+            logger.info(
+                f"Request finished: {requestId} {response.status_code} (took {elapseTime:.2f}ms)"
+            )
             return response
         except Exception as e:
-            # 捕获所有未被路由层处理的、意料之外的异常
-            logger.error(f"Unhandled exception for request {request_id}: {e}", exc_info=True)
+            stackTrace = traceback.format_exc()
+            logger.error(
+                f"Unhandled exception for request {requestId}: {repr(e)}\nStack trace:\n{stackTrace}"
+            )
             return JSONResponse(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                content={"error": "Internal Server Error", "detail": "An unexpected error occurred on the server."},
+                content={
+                    "error": "Internal Server Error",
+                    "detail": "An unexpected error occurred on the server.",
+                    "stack_trace": stackTrace,
+                },
             )
 
     # 配置 CORS (Cross-Origin Resource Sharing)
@@ -79,13 +96,9 @@ def create_app(
 
     app.include_router(v1Router)
 
-    @app.get("/", tags=["Root"])
-    async def read_root():
-        """A simple health check endpoint."""
-        return {"status": "ok", "message": "Welcome to Ghost Downloader Server!"}
-
-    @app.on_event("shutdown")
-    async def shutdown_event():
-        logger.info("FastAPI application shutdown...")
+    # @app.get("/", tags=["Root"])
+    # async def read_root():
+    #     """A simple health check endpoint."""
+    #     return {"status": "ok", "message": "Welcome to Ghost Downloader Server!"}
 
     return app

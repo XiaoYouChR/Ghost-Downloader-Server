@@ -1,7 +1,13 @@
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, Optional
 
-from .models import CompletedTaskContext, ConfigField, WorkerCapabilities, StageDefinition, ParserResult
+from .models import (
+    CompletedTaskContext,
+    ConfigField,
+    WorkerCapabilities,
+    StageDefinition,
+    ParserResult,
+)
 
 
 class IWorkerContext(ABC):
@@ -9,8 +15,9 @@ class IWorkerContext(ABC):
     The context object provided to a Worker, allowing it to communicate
     back to the WorkerManager.
     """
+
     @abstractmethod
-    async def reportProgress(self, progressData: Dict[str, Any]):
+    async def reportProgress(self, progress: float):
         """Reports the progress of the current task."""
         pass
 
@@ -38,6 +45,7 @@ class IWorkerContext(ABC):
     def shouldCleanupOnCancel(self) -> bool:
         return self._cleanupOnCancel
 
+
 class IParser(ABC):
     @abstractmethod
     def canHandle(self, url: str) -> bool:
@@ -46,9 +54,7 @@ class IParser(ABC):
 
     @abstractmethod
     async def parseUrl(
-        self,
-        url: str,
-        initialConfigOverrides: Dict[str, Any]
+        self, url: str, initialConfigOverrides: Dict[str, Any]
     ) -> ParserResult:
         """
         Parses a URL and returns a comprehensive result containing initial stages
@@ -57,12 +63,15 @@ class IParser(ABC):
         pass
 
     @abstractmethod
-    async def getInitialStages(self, url: str, configOverrides: Dict[str, Any]) -> List[StageDefinition]:
+    async def getInitialStages(
+        self, url: str, configOverrides: Dict[str, Any]
+    ) -> List[StageDefinition]:
         """
         Parses a URL and returns a list of initial stages to be executed.
         This is the primary way a parser defines what needs to be done.
         """
         pass
+
 
 class IWorkflow(ABC):
     @staticmethod
@@ -78,9 +87,12 @@ class IWorkflow(ABC):
         pass
 
     @abstractmethod
-    async def generatePlan(self, context: CompletedTaskContext) -> List[StageDefinition]:
+    async def generatePlan(
+        self, context: CompletedTaskContext
+    ) -> List[StageDefinition]:
         """Generates a plan of subsequent tasks to be executed."""
         pass
+
 
 class IWorker(ABC):
     @abstractmethod
@@ -109,8 +121,10 @@ class IWorker(ABC):
         """
         return 0
 
+
 class IFeaturePack(ABC):
     """The main interface for a feature pack plugin."""
+
     @property
     @abstractmethod
     def metadata(self) -> Dict[str, str]:
